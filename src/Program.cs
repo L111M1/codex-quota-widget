@@ -486,13 +486,13 @@ namespace CodexQuotaWidget
             Rectangle desired = new Rectangle(x, y, Width, Height);
             if (desired != Bounds || rect != lastCodexRect)
             {
-                Native.SetWindowPos(Handle, Native.HWND_TOPMOST, x, y, Width, Height,
+                Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
                     Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
                 lastCodexRect = rect;
             }
             if (!Visible)
             {
-                Native.SetWindowPos(Handle, Native.HWND_TOPMOST, x, y, Width, Height,
+                Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
                     Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
                 Native.ShowWindow(Handle, Native.SW_SHOWNOACTIVATE);
             }
@@ -611,7 +611,7 @@ namespace CodexQuotaWidget
         internal const uint SWP_NOACTIVATE = 0x0010;
         internal const uint SWP_SHOWWINDOW = 0x0040;
         internal const int SW_SHOWNOACTIVATE = 4;
-        internal static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        internal static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
         private const int GWLP_HWNDPARENT = -8;
         private const int DWMWA_NCRENDERING_POLICY = 2;
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
