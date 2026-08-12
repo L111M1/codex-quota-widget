@@ -10,7 +10,8 @@ _The preview uses sample data and does not show a real account's quota._
 
 - Reads the latest server-provided Codex rate-limit snapshot from local session logs.
 - Shows remaining percentage, plan, quota window, and reset countdown.
-- Uses a smooth animated progress ring with green, amber, and red status colors.
+- Smoothly animates the progress ring when the remaining quota rises or decreases.
+- Uses green, amber, and red status colors.
 - Attaches outside the lower-left edge of Codex without covering its content.
 - Follows window movement while keeping a fixed physical size.
 - Hides when Codex is minimized, closed, or not the foreground app.
@@ -28,13 +29,73 @@ _The preview uses sample data and does not show a real account's quota._
 
 ## Install
 
-Clone the repository and run:
+### Option 1: ask Codex to install it
+
+The easiest method is to copy this repository link into Codex:
+
+```text
+https://github.com/L111M1/codex-quota-widget
+```
+
+You can also paste this complete instruction:
+
+```text
+Please install this Windows Codex quota widget for me:
+https://github.com/L111M1/codex-quota-widget
+
+Clone the repository, read its README, run scripts/install.ps1, and verify that
+CodexQuotaWidget is running and its current-user startup entry is enabled.
+```
+
+中文提示词：
+
+```text
+请帮我一键安装这个 Windows Codex 额度小组件：
+https://github.com/L111M1/codex-quota-widget
+
+请克隆仓库、阅读 README、运行 scripts/install.ps1，并在完成后确认
+CodexQuotaWidget 进程正在运行且当前用户的开机启动项已经启用。
+```
+
+Codex can clone, build, install, and verify the widget using your local terminal. Review the repository before allowing any local installation command.
+
+### Option 2: install manually with PowerShell
+
+1. Open PowerShell. Administrator privileges are not required.
+2. Clone the repository and enter its directory:
+
+```powershell
+git clone https://github.com/L111M1/codex-quota-widget.git
+cd .\codex-quota-widget
+```
+
+3. Run the installer:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
-The installer builds the executable, copies it to `%LOCALAPPDATA%\CodexQuotaWidget`, adds a current-user startup entry, and launches it.
+4. Open or focus the Codex desktop app. The widget should appear immediately outside its lower-left edge.
+
+The installer:
+
+- builds `CodexQuotaWidget.exe` locally from `src\Program.cs`;
+- copies it to `%LOCALAPPDATA%\CodexQuotaWidget`;
+- creates the current-user startup entry `CodexQuotaWidget`;
+- launches the widget in watch mode.
+
+If Git is unavailable, download the repository ZIP from GitHub, extract it, open PowerShell inside the extracted folder, and run the same installer command from step 3.
+
+### Verify the installation
+
+Run:
+
+```powershell
+Get-Process CodexQuotaWidget
+Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name CodexQuotaWidget
+```
+
+Both commands should return a result. The widget waits quietly when Codex is closed or minimized and reappears when Codex is active.
 
 ## Build only
 
@@ -49,6 +110,8 @@ The executable is written to `bin\CodexQuotaWidget.exe`.
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1
 ```
+
+This stops the widget, removes its current-user startup entry, and deletes `%LOCALAPPDATA%\CodexQuotaWidget`.
 
 ## How it works
 

@@ -230,6 +230,8 @@ namespace CodexQuotaWidget
         private QuotaSnapshot snapshot;
         private double displayedRemaining = 0;
         private double targetRemaining = 0;
+        private double animationStartRemaining = 0;
+        private DateTime animationStartedAt = DateTime.UtcNow;
         private bool forceRefresh = true;
         private bool quitting;
         private int dpi = 96;
@@ -287,8 +289,9 @@ namespace CodexQuotaWidget
             animationTimer.Interval = 16;
             animationTimer.Tick += delegate
             {
-                double delta = targetRemaining - displayedRemaining;
-                if (Math.Abs(delta) < 0.05)
+                const double durationMilliseconds = 800.0;
+                double progress = (DateTime.UtcNow - animationStartedAt).TotalMilliseconds / durationMilliseconds;
+                if (progress >= 1.0)
                 {
                     if (displayedRemaining != targetRemaining)
                     {
@@ -298,8 +301,15 @@ namespace CodexQuotaWidget
                 }
                 else
                 {
-                    displayedRemaining += delta * 0.10;
-                    Invalidate();
+                    progress = Math.Max(0, progress);
+                    double easedProgress = 1.0 - Math.Pow(1.0 - progress, 3.0);
+                    double nextValue = animationStartRemaining +
+                        ((targetRemaining - animationStartRemaining) * easedProgress);
+                    if (Math.Abs(nextValue - displayedRemaining) > 0.001)
+                    {
+                        displayedRemaining = nextValue;
+                        Invalidate();
+                    }
                 }
             };
 
@@ -404,7 +414,13 @@ namespace CodexQuotaWidget
             if (value != null)
             {
                 snapshot = value;
-                targetRemaining = value.RemainingPercent;
+                double nextTarget = value.RemainingPercent;
+                if (Math.Abs(nextTarget - targetRemaining) > 0.001)
+                {
+                    animationStartRemaining = displayedRemaining;
+                    targetRemaining = nextTarget;
+                    animationStartedAt = DateTime.UtcNow;
+                }
                 trayIcon.Text = Truncate("Codex 剩余 " + Math.Round(targetRemaining) + "% · " + ResetText(value.ResetsAt), 63);
             }
             Invalidate();
