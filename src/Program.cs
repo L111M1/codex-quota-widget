@@ -224,7 +224,6 @@ namespace CodexQuotaWidget
         private readonly System.Windows.Forms.Timer dataTimer;
         private readonly System.Windows.Forms.Timer animationTimer;
         private readonly QuotaReader reader = new QuotaReader();
-        private readonly NotifyIcon trayIcon;
         private IntPtr codexWindow = IntPtr.Zero;
         private Rectangle lastCodexRect = Rectangle.Empty;
         private QuotaSnapshot snapshot;
@@ -270,13 +269,6 @@ namespace CodexQuotaWidget
             menu.Items.Add("退出小窗", null, delegate { quitting = true; Close(); });
             ContextMenuStrip = menu;
 
-            trayIcon = new NotifyIcon();
-            trayIcon.Icon = SystemIcons.Information;
-            trayIcon.Text = "Codex 额度伴侣";
-            trayIcon.Visible = true;
-            trayIcon.ContextMenuStrip = menu;
-            trayIcon.DoubleClick += delegate { forceRefresh = true; ReadData(); };
-
             followTimer = new System.Windows.Forms.Timer();
             followTimer.Interval = 50;
             followTimer.Tick += delegate { FollowCodexWindow(); };
@@ -320,11 +312,6 @@ namespace CodexQuotaWidget
                 dataTimer.Start();
                 animationTimer.Start();
                 ReadData();
-            };
-            FormClosed += delegate
-            {
-                trayIcon.Visible = false;
-                trayIcon.Dispose();
             };
         }
 
@@ -421,7 +408,6 @@ namespace CodexQuotaWidget
                     targetRemaining = nextTarget;
                     animationStartedAt = DateTime.UtcNow;
                 }
-                trayIcon.Text = Truncate("Codex 剩余 " + Math.Round(targetRemaining) + "% · " + ResetText(value.ResetsAt), 63);
             }
             Invalidate();
         }

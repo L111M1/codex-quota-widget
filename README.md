@@ -22,7 +22,7 @@
 - Codex 最小化、关闭或失去前台焦点时自动隐藏。
 - 支持多显示器和按显示器 DPI 缩放。
 - 登录 Windows 后自动启动，并静默等待 Codex。
-- 托盘菜单支持立即刷新、切换开机启动和退出。
+- 不显示系统托盘图标；在小组件上右键可立即刷新、切换开机启动或退出。
 - 不发起网络请求，不读取身份认证凭据。
 
 ### 系统要求
@@ -155,7 +155,7 @@ A native quota companion for the Codex desktop app on Windows. It sits outside t
 - Hides when Codex is minimized, closed, or not the foreground app.
 - Supports multiple displays and per-monitor DPI scaling.
 - Starts automatically after Windows sign-in and waits quietly for Codex.
-- Includes a tray menu for refresh, autostart, and exit.
+- Shows no system tray icon; right-click the widget to refresh, toggle autostart, or exit.
 - Makes no network requests and does not read authentication credentials.
 
 ### Requirements
