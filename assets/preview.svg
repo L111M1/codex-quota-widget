@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="296" height="124" viewBox="0 0 296 124" role="img" aria-labelledby="title desc">
+  <title id="title">Codex Quota Widget preview</title>
+  <desc id="desc">A dark Windows widget showing sample quota data.</desc>
+  <defs>
+    <clipPath id="left-rounded-panel">
+      <path d="M26 0H296V124H26A26 26 0 0 1 0 98V26A26 26 0 0 1 26 0Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#left-rounded-panel)">
+    <rect width="296" height="124" fill="#202020"/>
+    <circle cx="59" cy="62" r="41" fill="none" stroke="#565656" stroke-width="10"/>
+    <circle cx="59" cy="62" r="41" fill="none" stroke="#58f28c" stroke-width="10" stroke-linecap="round"
+            stroke-dasharray="185.48 257.61" transform="rotate(-90 59 62)"/>
+    <text x="59" y="67" fill="#ffffff" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="600" text-anchor="middle">72%</text>
+    <text x="121" y="36" fill="#ffffff" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="17" font-weight="600">剩余额度</text>
+    <circle cx="275" cy="28" r="3.5" fill="#58f28c"/>
+    <text x="121" y="64" fill="#f2f2f2" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">7 天窗口 · Plus</text>
+    <text x="121" y="91" fill="#f2f2f2" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="12">5 天 11 小时后重置</text>
+  </g>
+</svg>
