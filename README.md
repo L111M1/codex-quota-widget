@@ -13,6 +13,8 @@
 ### 功能
 
 - 从本地会话日志读取 Codex 服务端返回的最新额度快照。
+- 实时监测 Codex 会话日志的创建与更新，并在新额度快照出现后约 1 秒内刷新。
+- 到达已知重置时间但尚未写入新快照时，先将剩余额度恢复为 100%，随后以服务端新快照校准。
 - 显示剩余百分比、套餐、额度周期和重置倒计时。
 - 剩余额度增加或减少时，圆环都会平滑过渡。
 - 根据额度状态使用绿色、橙色和红色。
@@ -146,6 +148,8 @@ A native quota companion for the Codex desktop app on Windows. It sits outside t
 ### Features
 
 - Reads the latest server-provided Codex rate-limit snapshot from local session logs.
+- Watches Codex session logs for changes and refreshes about one second after a new quota snapshot is written.
+- When a known reset time passes before a new snapshot is written, it temporarily restores the display to 100% and then reconciles with the next server snapshot.
 - Shows the remaining percentage, plan, quota window, and reset countdown.
 - Smoothly animates the progress ring when the remaining quota rises or decreases.
 - Uses green, amber, and red status colors.

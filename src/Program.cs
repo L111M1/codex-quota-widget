@@ -51,12 +51,15 @@ namespace CodexQuotaWidget
         }
     }
 
-    internal sealed class QuotaReader
+    internal sealed class QuotaReader : IDisposable
     {
         private readonly string sessionsRoot;
+        private readonly FileSystemWatcher watcher;
+        private readonly object changeLock = new object();
         private string currentFile;
         private DateTime currentWriteUtc = DateTime.MinValue;
         private DateTime lastDiscoveryUtc = DateTime.MinValue;
+        private bool changePending = true;
 
         private static readonly Regex PrimaryRegex = new Regex(
             "\\\"primary\\\"\\s*:\\s*\\{[^{}]*?\\\"used_percent\\\"\\s*:\\s*(?<used>[0-9.]+)[^{}]*?\\\"window_minutes\\\"\\s*:\\s*(?<window>[0-9]+)[^{}]*?\\\"resets_at\\\"\\s*:\\s*(?<reset>[0-9]+)",
@@ -72,6 +75,28 @@ namespace CodexQuotaWidget
         {
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             sessionsRoot = Path.Combine(home, ".codex", "sessions");
+            if (Directory.Exists(sessionsRoot))
+            {
+                watcher = new FileSystemWatcher(sessionsRoot, "*.jsonl");
+                watcher.IncludeSubdirectories = true;
+                watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite |
+                    NotifyFilters.Size | NotifyFilters.CreationTime;
+                watcher.Changed += OnSessionChanged;
+                watcher.Created += OnSessionChanged;
+                watcher.Renamed += OnSessionRenamed;
+                watcher.Deleted += OnSessionChanged;
+                watcher.EnableRaisingEvents = true;
+            }
+        }
+
+        private void OnSessionChanged(object sender, FileSystemEventArgs e)
+        {
+            lock (changeLock) changePending = true;
+        }
+
+        private void OnSessionRenamed(object sender, RenamedEventArgs e)
+        {
+            lock (changeLock) changePending = true;
         }
 
         public QuotaSnapshot TryReadLatest(bool force)
@@ -79,7 +104,13 @@ namespace CodexQuotaWidget
             try
             {
                 DateTime now = DateTime.UtcNow;
-                if (currentFile == null || force || (now - lastDiscoveryUtc).TotalSeconds >= 4)
+                bool changed;
+                lock (changeLock)
+                {
+                    changed = changePending;
+                    changePending = false;
+                }
+                if (currentFile == null || force || changed || (now - lastDiscoveryUtc).TotalSeconds >= 2)
                 {
                     DiscoverLatestFile();
                     lastDiscoveryUtc = now;
@@ -87,16 +118,19 @@ namespace CodexQuotaWidget
 
                 if (String.IsNullOrEmpty(currentFile) || !File.Exists(currentFile)) return null;
                 DateTime writeUtc = File.GetLastWriteTimeUtc(currentFile);
-                if (!force && writeUtc == currentWriteUtc) return null;
+                if (!force && !changed && writeUtc == currentWriteUtc) return null;
                 currentWriteUtc = writeUtc;
-                QuotaSnapshot latest = ParseTail(currentFile);
-                if (latest != null) return latest;
-                return FindMostRecentQuotaSnapshot(32);
+                return FindMostRecentQuotaSnapshot(64);
             }
             catch
             {
                 return null;
             }
+        }
+
+        public void Dispose()
+        {
+            if (watcher != null) watcher.Dispose();
         }
 
         private void DiscoverLatestFile()
@@ -313,6 +347,7 @@ namespace CodexQuotaWidget
                 animationTimer.Start();
                 ReadData();
             };
+            FormClosed += delegate { reader.Dispose(); };
         }
 
         protected override bool ShowWithoutActivation
@@ -398,6 +433,18 @@ namespace CodexQuotaWidget
         {
             QuotaSnapshot value = reader.TryReadLatest(forceRefresh);
             forceRefresh = false;
+            long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (value != null && nowUnix >= value.ResetsAt)
+            {
+                value.UsedPercent = 0;
+                value.ReachedType = "";
+            }
+            else if (value == null && snapshot != null && nowUnix >= snapshot.ResetsAt)
+            {
+                snapshot.UsedPercent = 0;
+                snapshot.ReachedType = "";
+                value = snapshot;
+            }
             if (value != null)
             {
                 snapshot = value;
