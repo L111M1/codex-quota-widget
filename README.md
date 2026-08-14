@@ -20,6 +20,7 @@
 - 根据额度状态使用绿色、橙色和红色。
 - 紧贴 Codex 窗口外侧，不覆盖 Codex 原有内容。
 - 跟随 Codex 窗口移动，组件自身大小保持固定。
+- 使用 Windows 窗口位置事件和 DWM 合成同步跟随，拖动时不依赖低帧率轮询。
 - 不是全局置顶窗口，不会覆盖其他应用。
 - Codex 最小化、关闭或失去前台焦点时自动隐藏。
 - 支持多显示器和按显示器 DPI 缩放。
@@ -155,6 +156,7 @@ A native quota companion for the Codex desktop app on Windows. It sits outside t
 - Uses green, amber, and red status colors.
 - Attaches outside Codex without covering its existing content.
 - Follows Codex window movement while keeping a fixed size.
+- Uses Windows location-change events and DWM composition synchronization instead of low-frame-rate polling while dragging.
 - Is not globally always-on-top and does not cover other applications.
 - Hides when Codex is minimized, closed, or not the foreground app.
 - Supports multiple displays and per-monitor DPI scaling.

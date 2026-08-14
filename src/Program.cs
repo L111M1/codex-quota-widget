@@ -258,6 +258,10 @@ namespace CodexQuotaWidget
         private readonly System.Windows.Forms.Timer dataTimer;
         private readonly System.Windows.Forms.Timer animationTimer;
         private readonly QuotaReader reader = new QuotaReader();
+        private readonly Native.WinEventDelegate windowEventDelegate;
+        private IntPtr locationChangeHook = IntPtr.Zero;
+        private IntPtr moveSizeHook = IntPtr.Zero;
+        private volatile bool moveInProgress;
         private IntPtr codexWindow = IntPtr.Zero;
         private Rectangle lastCodexRect = Rectangle.Empty;
         private QuotaSnapshot snapshot;
@@ -287,6 +291,7 @@ namespace CodexQuotaWidget
             MinimumSize = MaximumSize = Size;
             Font = new Font("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
             Opacity = 1.0;
+            windowEventDelegate = OnWindowEvent;
 
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.RenderMode = ToolStripRenderMode.System;
@@ -304,7 +309,7 @@ namespace CodexQuotaWidget
             ContextMenuStrip = menu;
 
             followTimer = new System.Windows.Forms.Timer();
-            followTimer.Interval = 50;
+            followTimer.Interval = 250;
             followTimer.Tick += delegate { FollowCodexWindow(); };
 
             dataTimer = new System.Windows.Forms.Timer();
@@ -342,12 +347,54 @@ namespace CodexQuotaWidget
             Shown += delegate
             {
                 HideWidgetWindow();
+                InstallWindowTrackingHooks();
                 followTimer.Start();
                 dataTimer.Start();
                 animationTimer.Start();
                 ReadData();
             };
-            FormClosed += delegate { reader.Dispose(); };
+            FormClosed += delegate
+            {
+                RemoveWindowTrackingHooks();
+                reader.Dispose();
+            };
+        }
+
+        private void InstallWindowTrackingHooks()
+        {
+            locationChangeHook = Native.SetWinEventHook(
+                Native.EVENT_OBJECT_LOCATIONCHANGE, Native.EVENT_OBJECT_LOCATIONCHANGE,
+                IntPtr.Zero, windowEventDelegate, 0, 0,
+                Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
+            moveSizeHook = Native.SetWinEventHook(
+                Native.EVENT_SYSTEM_MOVESIZESTART, Native.EVENT_SYSTEM_MOVESIZEEND,
+                IntPtr.Zero, windowEventDelegate, 0, 0,
+                Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
+            followTimer.Interval = locationChangeHook == IntPtr.Zero ? 16 : 250;
+        }
+
+        private void RemoveWindowTrackingHooks()
+        {
+            if (locationChangeHook != IntPtr.Zero)
+            {
+                Native.UnhookWinEvent(locationChangeHook);
+                locationChangeHook = IntPtr.Zero;
+            }
+            if (moveSizeHook != IntPtr.Zero)
+            {
+                Native.UnhookWinEvent(moveSizeHook);
+                moveSizeHook = IntPtr.Zero;
+            }
+        }
+
+        private void OnWindowEvent(IntPtr hook, uint eventType, IntPtr window,
+            int objectId, int childId, uint eventThread, uint eventTime)
+        {
+            if (window == IntPtr.Zero || window != codexWindow) return;
+            if (eventType == Native.EVENT_OBJECT_LOCATIONCHANGE && objectId != Native.OBJID_WINDOW) return;
+            if (eventType == Native.EVENT_SYSTEM_MOVESIZESTART) moveInProgress = true;
+            FollowCodexWindow(true);
+            if (eventType == Native.EVENT_SYSTEM_MOVESIZEEND) moveInProgress = false;
         }
 
         protected override bool ShowWithoutActivation
@@ -467,6 +514,11 @@ namespace CodexQuotaWidget
 
         private void FollowCodexWindow()
         {
+            FollowCodexWindow(false);
+        }
+
+        private void FollowCodexWindow(bool synchronizeComposition)
+        {
             if (codexWindow == IntPtr.Zero || !Native.IsWindow(codexWindow))
             {
                 codexWindow = Native.FindCodexMainWindow();
@@ -483,11 +535,7 @@ namespace CodexQuotaWidget
                 return;
             }
 
-            if (!Native.IsForegroundRelated(codexWindow, Handle))
-            {
-                HideWidgetWindow();
-                return;
-            }
+            bool shouldBeVisible = Native.IsForegroundRelated(codexWindow, Handle);
 
             Rectangle rect;
             if (!Native.TryGetExtendedFrameBounds(codexWindow, out rect) || rect.Width < 300 || rect.Height < 240)
@@ -525,9 +573,17 @@ namespace CodexQuotaWidget
             Rectangle desired = new Rectangle(x, y, Width, Height);
             if (desired != Bounds || rect != lastCodexRect)
             {
+                uint positionFlags = Native.SWP_NOACTIVATE;
+                if (shouldBeVisible) positionFlags |= Native.SWP_SHOWWINDOW;
                 Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
-                    Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+                    positionFlags);
+                if (synchronizeComposition || moveInProgress) Native.TryDwmFlush();
                 lastCodexRect = rect;
+            }
+            if (!shouldBeVisible)
+            {
+                HideWidgetWindow();
+                return;
             }
             if (!Visible)
             {
@@ -651,6 +707,12 @@ namespace CodexQuotaWidget
         internal const uint SWP_SHOWWINDOW = 0x0040;
         internal const int SW_HIDE = 0;
         internal const int SW_SHOWNOACTIVATE = 4;
+        internal const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A;
+        internal const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
+        internal const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        internal const int OBJID_WINDOW = 0;
+        internal const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        internal const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
         internal static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
         private const int GWLP_HWNDPARENT = -8;
         private const int DWMWA_NCRENDERING_POLICY = 2;
@@ -658,6 +720,8 @@ namespace CodexQuotaWidget
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
 
         internal delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+        internal delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr window,
+            int objectId, int childId, uint eventThread, uint eventTime);
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct RECT { public int Left, Top, Right, Bottom; }
@@ -679,6 +743,12 @@ namespace CodexQuotaWidget
         [DllImport("user32.dll")]
         internal static extern bool ShowWindow(IntPtr hWnd, int command);
         [DllImport("user32.dll")]
+        internal static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module,
+            WinEventDelegate callback, uint processId, uint threadId, uint flags);
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
         private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int index, IntPtr newLong);
@@ -697,6 +767,8 @@ namespace CodexQuotaWidget
         private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmFlush();
 
         internal static void SetOwner(IntPtr child, IntPtr owner)
         {
@@ -785,6 +857,12 @@ namespace CodexQuotaWidget
                 int preference = 1;
                 DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
             }
+            catch { }
+        }
+
+        internal static void TryDwmFlush()
+        {
+            try { DwmFlush(); }
             catch { }
         }
     }
