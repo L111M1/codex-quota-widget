@@ -341,7 +341,7 @@ namespace CodexQuotaWidget
 
             Shown += delegate
             {
-                Hide();
+                HideWidgetWindow();
                 followTimer.Start();
                 dataTimer.Start();
                 animationTimer.Start();
@@ -360,10 +360,16 @@ namespace CodexQuotaWidget
             if (!quitting && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                Hide();
+                HideWidgetWindow();
                 return;
             }
             base.OnFormClosing(e);
+        }
+
+        private void HideWidgetWindow()
+        {
+            Native.ShowWindow(Handle, Native.SW_HIDE);
+            Hide();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -473,20 +479,20 @@ namespace CodexQuotaWidget
 
             if (codexWindow == IntPtr.Zero || !Native.IsWindowVisible(codexWindow) || Native.IsIconic(codexWindow))
             {
-                if (Visible) Hide();
+                HideWidgetWindow();
                 return;
             }
 
             if (!Native.IsForegroundRelated(codexWindow, Handle))
             {
-                if (Visible) Hide();
+                HideWidgetWindow();
                 return;
             }
 
             Rectangle rect;
             if (!Native.TryGetExtendedFrameBounds(codexWindow, out rect) || rect.Width < 300 || rect.Height < 240)
             {
-                if (Visible) Hide();
+                HideWidgetWindow();
                 return;
             }
 
@@ -511,7 +517,7 @@ namespace CodexQuotaWidget
                 if (rightSide + Width <= workArea.Right) x = rightSide;
                 else
                 {
-                    if (Visible) Hide();
+                    HideWidgetWindow();
                     return;
                 }
             }
@@ -643,6 +649,7 @@ namespace CodexQuotaWidget
         internal const uint SWP_NOZORDER = 0x0004;
         internal const uint SWP_NOACTIVATE = 0x0010;
         internal const uint SWP_SHOWWINDOW = 0x0040;
+        internal const int SW_HIDE = 0;
         internal const int SW_SHOWNOACTIVATE = 4;
         internal static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
         private const int GWLP_HWNDPARENT = -8;
