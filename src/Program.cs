@@ -261,7 +261,7 @@ namespace CodexQuotaWidget
         private readonly Native.WinEventDelegate windowEventDelegate;
         private IntPtr locationChangeHook = IntPtr.Zero;
         private IntPtr moveSizeHook = IntPtr.Zero;
-        private volatile bool moveInProgress;
+        private int followUpdateQueued;
         private IntPtr codexWindow = IntPtr.Zero;
         private Rectangle lastCodexRect = Rectangle.Empty;
         private QuotaSnapshot snapshot;
@@ -392,9 +392,24 @@ namespace CodexQuotaWidget
         {
             if (window == IntPtr.Zero || window != codexWindow) return;
             if (eventType == Native.EVENT_OBJECT_LOCATIONCHANGE && objectId != Native.OBJID_WINDOW) return;
-            if (eventType == Native.EVENT_SYSTEM_MOVESIZESTART) moveInProgress = true;
-            FollowCodexWindow(true);
-            if (eventType == Native.EVENT_SYSTEM_MOVESIZEEND) moveInProgress = false;
+            QueueFollowUpdate();
+        }
+
+        private void QueueFollowUpdate()
+        {
+            if (IsDisposed || !IsHandleCreated || Interlocked.Exchange(ref followUpdateQueued, 1) != 0) return;
+            try
+            {
+                BeginInvoke(new MethodInvoker(delegate
+                {
+                    Interlocked.Exchange(ref followUpdateQueued, 0);
+                    FollowCodexWindow();
+                }));
+            }
+            catch
+            {
+                Interlocked.Exchange(ref followUpdateQueued, 0);
+            }
         }
 
         protected override bool ShowWithoutActivation
@@ -514,11 +529,6 @@ namespace CodexQuotaWidget
 
         private void FollowCodexWindow()
         {
-            FollowCodexWindow(false);
-        }
-
-        private void FollowCodexWindow(bool synchronizeComposition)
-        {
             if (codexWindow == IntPtr.Zero || !Native.IsWindow(codexWindow))
             {
                 codexWindow = Native.FindCodexMainWindow();
@@ -577,7 +587,6 @@ namespace CodexQuotaWidget
                 if (shouldBeVisible) positionFlags |= Native.SWP_SHOWWINDOW;
                 Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
                     positionFlags);
-                if (synchronizeComposition || moveInProgress) Native.TryDwmFlush();
                 lastCodexRect = rect;
             }
             if (!shouldBeVisible)
@@ -767,8 +776,6 @@ namespace CodexQuotaWidget
         private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmFlush();
 
         internal static void SetOwner(IntPtr child, IntPtr owner)
         {
@@ -860,10 +867,5 @@ namespace CodexQuotaWidget
             catch { }
         }
 
-        internal static void TryDwmFlush()
-        {
-            try { DwmFlush(); }
-            catch { }
-        }
     }
 }
