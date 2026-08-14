@@ -255,13 +255,22 @@ namespace CodexQuotaWidget
     internal sealed class QuotaWidgetForm : Form
     {
         private readonly System.Windows.Forms.Timer followTimer;
+        private readonly System.Threading.Timer slideTimer;
         private readonly System.Windows.Forms.Timer dataTimer;
         private readonly System.Windows.Forms.Timer animationTimer;
         private readonly QuotaReader reader = new QuotaReader();
         private readonly Native.WinEventDelegate windowEventDelegate;
         private IntPtr locationChangeHook = IntPtr.Zero;
         private IntPtr moveSizeHook = IntPtr.Zero;
+        private IntPtr foregroundHook = IntPtr.Zero;
         private int followUpdateQueued;
+        private int slideFrameQueued;
+        private bool slideAnimating;
+        private bool highResolutionTimerActive;
+        private bool widgetIsShown;
+        private long slideStartedAt;
+        private int slideTargetX;
+        private int slideTargetY;
         private IntPtr codexWindow = IntPtr.Zero;
         private Rectangle lastCodexRect = Rectangle.Empty;
         private QuotaSnapshot snapshot;
@@ -312,6 +321,9 @@ namespace CodexQuotaWidget
             followTimer.Interval = 250;
             followTimer.Tick += delegate { FollowCodexWindow(); };
 
+            slideTimer = new System.Threading.Timer(
+                delegate { QueueSlideFrame(); }, null, Timeout.Infinite, Timeout.Infinite);
+
             dataTimer = new System.Windows.Forms.Timer();
             dataTimer.Interval = 1000;
             dataTimer.Tick += delegate { ReadData(); };
@@ -355,6 +367,8 @@ namespace CodexQuotaWidget
             };
             FormClosed += delegate
             {
+                CancelShowAnimation();
+                slideTimer.Dispose();
                 RemoveWindowTrackingHooks();
                 reader.Dispose();
             };
@@ -368,6 +382,10 @@ namespace CodexQuotaWidget
                 Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
             moveSizeHook = Native.SetWinEventHook(
                 Native.EVENT_SYSTEM_MOVESIZESTART, Native.EVENT_SYSTEM_MOVESIZEEND,
+                IntPtr.Zero, windowEventDelegate, 0, 0,
+                Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
+            foregroundHook = Native.SetWinEventHook(
+                Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND,
                 IntPtr.Zero, windowEventDelegate, 0, 0,
                 Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
             followTimer.Interval = locationChangeHook == IntPtr.Zero ? 16 : 250;
@@ -385,11 +403,21 @@ namespace CodexQuotaWidget
                 Native.UnhookWinEvent(moveSizeHook);
                 moveSizeHook = IntPtr.Zero;
             }
+            if (foregroundHook != IntPtr.Zero)
+            {
+                Native.UnhookWinEvent(foregroundHook);
+                foregroundHook = IntPtr.Zero;
+            }
         }
 
         private void OnWindowEvent(IntPtr hook, uint eventType, IntPtr window,
             int objectId, int childId, uint eventThread, uint eventTime)
         {
+            if (eventType == Native.EVENT_SYSTEM_FOREGROUND)
+            {
+                QueueFollowUpdate();
+                return;
+            }
             if (window == IntPtr.Zero || window != codexWindow) return;
             if (eventType == Native.EVENT_OBJECT_LOCATIONCHANGE && objectId != Native.OBJID_WINDOW) return;
             QueueFollowUpdate();
@@ -430,8 +458,91 @@ namespace CodexQuotaWidget
 
         private void HideWidgetWindow()
         {
+            CancelShowAnimation();
+            widgetIsShown = false;
             Native.ShowWindow(Handle, Native.SW_HIDE);
             Hide();
+        }
+
+        private void StartShowAnimation(int targetX, int targetY)
+        {
+            slideTargetX = targetX;
+            slideTargetY = targetY;
+            widgetIsShown = true;
+            slideAnimating = true;
+            slideStartedAt = Stopwatch.GetTimestamp();
+            Opacity = 0.0;
+            highResolutionTimerActive = Native.BeginHighResolutionTimer();
+            int offset = (int)Math.Round(36 * dpi / 96.0);
+            Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, targetX + offset, targetY, Width, Height,
+                Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+            Native.ShowWindow(Handle, Native.SW_SHOWNOACTIVATE);
+            slideTimer.Change(0, 8);
+        }
+
+        private void QueueSlideFrame()
+        {
+            if (IsDisposed || !IsHandleCreated || Interlocked.Exchange(ref slideFrameQueued, 1) != 0) return;
+            try
+            {
+                BeginInvoke(new MethodInvoker(delegate
+                {
+                    Interlocked.Exchange(ref slideFrameQueued, 0);
+                    AdvanceShowAnimation();
+                }));
+            }
+            catch
+            {
+                Interlocked.Exchange(ref slideFrameQueued, 0);
+            }
+        }
+
+        private void AdvanceShowAnimation()
+        {
+            if (!slideAnimating) return;
+            if (codexWindow == IntPtr.Zero || !Native.IsWindow(codexWindow) ||
+                !Native.IsForegroundRelated(codexWindow, Handle))
+            {
+                HideWidgetWindow();
+                return;
+            }
+
+            const double durationMilliseconds = 220.0;
+            double elapsedMilliseconds = (Stopwatch.GetTimestamp() - slideStartedAt) *
+                1000.0 / Stopwatch.Frequency;
+            double progress = Math.Max(0.0, Math.Min(1.0, elapsedMilliseconds / durationMilliseconds));
+            double easedProgress = 1.0 - Math.Pow(1.0 - progress, 3.0);
+            int offset = (int)Math.Round((36 * dpi / 96.0) * (1.0 - easedProgress));
+            Opacity = Math.Min(1.0, 0.12 + (0.88 * easedProgress));
+            Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST,
+                slideTargetX + offset, slideTargetY, Width, Height,
+                Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+
+            if (progress >= 1.0)
+            {
+                slideAnimating = false;
+                slideTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                EndHighResolutionTimer();
+                Opacity = 1.0;
+                Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST,
+                    slideTargetX, slideTargetY, Width, Height,
+                    Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+            }
+        }
+
+        private void CancelShowAnimation()
+        {
+            if (slideTimer != null) slideTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            slideAnimating = false;
+            EndHighResolutionTimer();
+            if (!IsDisposed) Opacity = 1.0;
+        }
+
+        private void EndHighResolutionTimer()
+        {
+            if (!highResolutionTimerActive) return;
+            Native.EndHighResolutionTimer();
+            highResolutionTimerActive = false;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -581,20 +692,38 @@ namespace CodexQuotaWidget
             }
             y = Math.Max(workArea.Top, Math.Min(y, workArea.Bottom - Height));
             Rectangle desired = new Rectangle(x, y, Width, Height);
-            if (desired != Bounds || rect != lastCodexRect)
-            {
-                uint positionFlags = Native.SWP_NOACTIVATE;
-                if (shouldBeVisible) positionFlags |= Native.SWP_SHOWWINDOW;
-                Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
-                    positionFlags);
-                lastCodexRect = rect;
-            }
             if (!shouldBeVisible)
             {
+                CancelShowAnimation();
+                if (desired != Bounds || rect != lastCodexRect)
+                {
+                    Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
+                        Native.SWP_NOACTIVATE);
+                    lastCodexRect = rect;
+                }
                 HideWidgetWindow();
                 return;
             }
-            if (!Visible)
+            if (slideAnimating)
+            {
+                slideTargetX = x;
+                slideTargetY = y;
+                lastCodexRect = rect;
+                return;
+            }
+            if (!widgetIsShown)
+            {
+                lastCodexRect = rect;
+                StartShowAnimation(x, y);
+                return;
+            }
+            if (desired != Bounds || rect != lastCodexRect)
+            {
+                Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
+                    Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+                lastCodexRect = rect;
+            }
+            if (!Native.IsWindowVisible(Handle))
             {
                 Native.SetWindowPos(Handle, Native.HWND_NOTOPMOST, x, y, Width, Height,
                     Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
@@ -716,6 +845,7 @@ namespace CodexQuotaWidget
         internal const uint SWP_SHOWWINDOW = 0x0040;
         internal const int SW_HIDE = 0;
         internal const int SW_SHOWNOACTIVATE = 4;
+        internal const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
         internal const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A;
         internal const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
         internal const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
@@ -776,6 +906,10 @@ namespace CodexQuotaWidget
         private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
+        [DllImport("winmm.dll")]
+        private static extern uint timeBeginPeriod(uint period);
+        [DllImport("winmm.dll")]
+        private static extern uint timeEndPeriod(uint period);
 
         internal static void SetOwner(IntPtr child, IntPtr owner)
         {
@@ -864,6 +998,18 @@ namespace CodexQuotaWidget
                 int preference = 1;
                 DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
             }
+            catch { }
+        }
+
+        internal static bool BeginHighResolutionTimer()
+        {
+            try { return timeBeginPeriod(1) == 0; }
+            catch { return false; }
+        }
+
+        internal static void EndHighResolutionTimer()
+        {
+            try { timeEndPeriod(1); }
             catch { }
         }
 
